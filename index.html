@@ -6,7 +6,7 @@
 <title>Mijn bordje</title>
 <meta name="description" content="Maak je eigen apps, zet je foto op je bordje en verander van alles, via de USB-C-kabel.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='4' width='28' height='25' rx='10' fill='%2334c471'/><circle cx='11' cy='15' r='3'/><circle cx='21' cy='15' r='3'/></svg>">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=fa8030f5">
 </head>
 <body>
 <header>
@@ -19,7 +19,13 @@
 <main>
   <section class="stage">
     <div class="device">
+      <div class="keys" id="keys" hidden>
+        <button data-key="1" title="Scherm uit en aan (pijltje links)" aria-label="Linker knop"></button>
+        <button data-key="2" title="Naar het hoofdscherm (pijltje omlaag)" aria-label="Middelste knop"></button>
+        <button data-key="4" title="Voor spelletjes (pijltje rechts)" aria-label="Rechter knop"></button>
+      </div>
       <div class="screen" id="screen">
+        <canvas id="mini" width="480" height="480" tabindex="0" aria-label="Een bordje om uit te proberen. Klik erop om te tikken, sleep om te vegen." hidden></canvas>
         <canvas id="photo" width="480" height="480" aria-label="Zo ziet je bordje eruit"></canvas>
         <div class="time" id="time">12:00</div>
         <div class="icons" id="icons"></div>
@@ -87,6 +93,13 @@
     </div>
 
     <div id="panel-make" role="tabpanel" aria-labelledby="tab-make" hidden>
+    <h2>In welke taal?</h2>
+    <div class="tabs langs" role="group" aria-label="De taal van je app">
+      <button id="lang-js" aria-pressed="true">JavaScript</button>
+      <button id="lang-c" aria-pressed="false">C</button>
+    </div>
+    <p class="small">JavaScript is het makkelijkst. C is de taal waarin je bordje zelf is gemaakt.</p>
+
     <h2>1. Bedenk je app</h2>
     <label for="wish" class="small">Schrijf wat voor app je wilt. Hoe meer je vertelt, hoe beter hij wordt.</label>
     <textarea id="wish" rows="4" maxlength="3000" placeholder="Een spel waarin een kikker over auto's springt. Je krijgt punten en hij wordt steeds sneller."></textarea>
@@ -123,10 +136,14 @@
   </section>
 </main>
 <p id="toast" role="alert"></p>
-<script src="board.js"></script>
-<script src="lang.js"></script>
-<script src="examples.js"></script>
-<script src="app.js"></script>
-<script src="maker.js"></script>
+<script src="board.js?v=42a9ea92"></script>
+<script src="lang.js?v=2a5e0d7f"></script>
+<script src="examples.js?v=4318c8c2"></script>
+<script src="c.js?v=9881f33e"></script>
+<script src="examples-c.js?v=95864356"></script>
+<script src="bordje-apps.js?v=ee2bb812"></script>
+<script src="bordje.js?v=f4ba2315"></script>
+<script src="app.js?v=3a07b6d1"></script>
+<script src="maker.js?v=5327d613"></script>
 </body>
 </html>

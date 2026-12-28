@@ -326,8 +326,9 @@ const Lang = (() => {
 
   /* ---- the file for the board ---- */
 
-  function compile(src) {
-    const { main, functions } = parse(src);
+  /* read: which language it is written in (this one, or that of c.js) */
+  function compile(src, read = parse) {
+    const { main, functions } = read(src);
     const code = [], consts = [], constAt = new Map(), lines = [], globals = new Map(), fns = new Map();
     const table = [{ name: '', params: [], body: { k: 'block', list: main, line: 1 }, line: 1, top: true }, ...functions];
     let scope, count, most, loops, line = 1;
@@ -376,6 +377,12 @@ const Lang = (() => {
 
     const BIN = { '+': 'ADD', '-': 'SUB', '*': 'MUL', '/': 'DIV', '%': 'MOD', '&': 'AND', '|': 'OR', '^': 'XOR', '<<': 'SHL', '>>': 'SHR', '==': 'EQ', '===': 'EQ', '!=': 'NE', '!==': 'NE', '<': 'LT', '<=': 'LE', '>': 'GT', '>=': 'GE' };
 
+    /* C only: what goes into an int loses the part behind the point */
+    const whole = e => {
+      if (e.whole) { op('NUM', 0); op('OR'); }
+      if (e.mask && e.op) { op('NUM', e.mask); op('AND'); }
+    };
+
     function gen(e) {
       line = e.line;
       switch (e.k) {
@@ -402,6 +409,7 @@ const Lang = (() => {
           for (const [f, v] of e.list) { op('CONST', constant(plain(f))); gen(v); }
           op('OBJ', e.list.length);
           break;
+        case 'seq': gen(e.a); op('POP'); gen(e.b); break;
         case 'len': gen(e.a); line = e.line; op('LEN'); break;
         case 'field': gen(e.a); line = e.line; op('GETF', constant(plain(e.f))); break;
         case 'index': gen(e.a); gen(e.i); line = e.line; op('GETI'); break;
@@ -412,6 +420,7 @@ const Lang = (() => {
             gen(e.value);
             line = e.line;
             if (e.op) op(BIN[e.op]);
+            whole(e);
             access(false, to.v);
           } else {
             gen(to.a);
@@ -424,6 +433,7 @@ const Lang = (() => {
             gen(e.value);
             line = e.line;
             if (e.op) op(BIN[e.op]);
+            whole(e);
             if (to.k === 'index') op('SETI'); else op('SETF', constant(plain(to.f)));
           }
           break;
@@ -461,7 +471,12 @@ const Lang = (() => {
       switch (s.k) {
         case 'block': inside(() => s.list.forEach(run)); break;
         case 'do': {
-          const a = s.a.post ? s.a.a : s.a;
+          let a = s.a;
+          for (; a.k === 'seq'; a = a.b) {
+            run({ k: 'do', a: a.a, line: s.line });
+            if (a.a.k === 'set' && a.b.letter) return;         /* only the new letter: nobody asks for it */
+          }
+          if (a.post) a = a.a;
           gen(a);
           op('POP');
           break;
@@ -515,10 +530,48 @@ const Lang = (() => {
           land(out);
           l.brk.forEach(j => land(j));
         }); break;
+        case 'until': {
+          const start = code.length;
+          loops.push({ brk: [], cont: [] });
+          run(s.body);
+          const l = loops.pop();
+          l.cont.forEach(j => land(j));
+          gen(s.a);
+          const out = jump('JF');
+          op('JMP', start);
+          land(out);
+          l.brk.forEach(j => land(j));
+          break;
+        }
+        case 'switch': inside(() => {
+          gen(s.a);
+          const v = local(' v');
+          op('SETL', v); op('POP');
+          const to = new Map();
+          for (const c of s.list) if (c.k === 'case' && c.v) {
+            op('GETL', v); gen(c.v); op('EQ');
+            const no = jump('JF');
+            to.set(c, jump('JMP'));
+            land(no);
+          }
+          const other = jump('JMP');
+          let any = false;
+          loops.push({ brk: [], cont: null });
+          for (const c of s.list) {
+            if (c.k !== 'case') run(c);
+            else if (c.v) land(to.get(c));
+            else { land(other); any = true; }
+          }
+          if (!any) land(other);
+          loops.pop().brk.forEach(j => land(j));
+        }); break;
         case 'return': if (s.a) gen(s.a); else op('NULL'); op('RET'); break;
         case 'break': case 'continue':
-          if (!loops.length) throw new Mistake(s.line, `${s.k} kan alleen in een lus.`);
-          loops[loops.length - 1][s.k === 'break' ? 'brk' : 'cont'].push(jump('JMP'));
+        {
+          const l = loops.filter(x => s.k === 'break' || x.cont).pop();
+          if (!l) throw new Mistake(s.line, `${s.k} kan alleen in een lus.`);
+          l[s.k === 'break' ? 'brk' : 'cont'].push(jump('JMP'));
+        }
           break;
       }
     }
@@ -890,6 +943,6 @@ const Lang = (() => {
     static size(s) { return s < 15 ? 14 : s < 18 ? 16 : s < 22 ? 20 : s < 28 ? 24 : s < 40 ? 32 : 48; }
   }
 
-  return { compile, Vm, Mistake, OP, FN, plain };
+  return { compile, parse, Vm, Mistake, OP, FN, plain };
 })();
 if (typeof module !== 'undefined') module.exports = Lang;

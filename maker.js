@@ -10,7 +10,7 @@
     461, 459, 524, 439, 524, 470, 271, 530, 523, 214, 218, 473, 214, 812, 523, 488, 524, 524, 315, 385, 318, 520, 429, 690, 424, 429, 400, 270, 230, 270, 447];
   const KEEP = 'mijn-bordje-apps';
   const ctx = $('play').getContext('2d');
-  let vm = null, file = null, mistake = '', started = 0, open = false, connected = false, busy = false, typing, saved = {};
+  let vm = null, file = null, mistake = '', started = 0, open = false, connected = false, busy = false, typing, saved = {}, inC = false, was = '';
   let mine = {};
   try { mine = JSON.parse(localStorage.getItem(KEEP)) || {}; } catch (e) { /* begin with nothing */ }
 
@@ -89,7 +89,7 @@
     $('tilt').hidden = !open || !/\btilt[XY]\b/.test($('code').value);
     vm = file = null;
     try {
-      file = Lang.compile($('code').value);
+      file = Lang.compile($('code').value, inC ? LangC.parse : undefined);
       vm = new Lang.Vm(file, host, Math.floor(Math.random() * 0xffffffff));
       vm.event('setup');
       if (vm.has('draw')) vm.cmds.length = 0;
@@ -134,11 +134,32 @@
   function keep() {
     const name = $('appname').value.trim();
     if (!name) return;
-    mine[name] = { code: $('code').value, colour: $('appcolour').value, icon: $('appicon').value, game: $('appgame').checked };
+    mine[name] = { code: $('code').value, colour: $('appcolour').value, icon: $('appicon').value, game: $('appgame').checked, lang: inC ? 'c' : 'js' };
     try {
       localStorage.setItem(KEEP, JSON.stringify(mine));
       localStorage.setItem(KEEP + '-last', name);
     } catch (e) { /* works without too */ }
+  }
+
+  /* ---- JavaScript or C ---- */
+
+  const examples = () => (inC ? EXAMPLES_C : EXAMPLES), rules = () => (inC ? AI_RULES_C : AI_RULES);
+
+  function language(c) {
+    inC = c;
+    $('lang-js').setAttribute('aria-pressed', !c);
+    $('lang-c').setAttribute('aria-pressed', c);
+  }
+
+  /* The other language: your own code stays with your apps, and you get an example to look at. */
+  function pick(c) {
+    if (c === inC) return;
+    keep();
+    const name = $('appname').value.replace(/ \d+$/, '');
+    language(c);
+    example(examples().find(e => e[0] === name) || examples()[examples().length - 1]);
+    choices();
+    toast(c ? 'Dit is C. Je andere app staat nog bij Jouw apps.' : 'Dit is JavaScript. Je andere app staat nog bij Jouw apps.');
   }
 
   function choices() {
@@ -149,15 +170,16 @@
       return g;
     };
     const first = new Option('Open een app of voorbeeld', '');
-    $('start').replaceChildren(first, ...(Object.keys(mine).length ? [group('Jouw apps', Object.keys(mine), 'm')] : []), group('Voorbeelden', EXAMPLES.map(e => e[0]), 'v'));
+    $('start').replaceChildren(first, ...(Object.keys(mine).length ? [group('Jouw apps', Object.keys(mine), 'm')] : []), group('Voorbeelden', examples().map(e => e[0]), 'v'));
   }
 
-  function fill(name, { code, colour, icon, game }) {
+  function fill(name, { code, colour, icon, game, lang }) {
+    language(lang === 'c');
     $('appname').value = name;
     $('appcolour').value = colour;
     $('appicon').value = Object.hasOwn(ICONS, icon) ? icon : 'play';
     $('appgame').checked = !!game;
-    $('code').value = code;
+    $('code').value = was = code;
     saved = {};
     begin();
   }
@@ -170,7 +192,7 @@
     }
   }
 
-  const example = ([name, colour, icon, code]) => fill(free(name), { code, colour, icon, game: ['play', 'upload'].includes(icon) });
+  const example = ([name, colour, icon, code]) => fill(free(name), { code, colour, icon, lang: inC ? 'c' : 'js', game: ['play', 'upload'].includes(icon) });
 
   async function copy(text, done) {
     try {
@@ -184,22 +206,24 @@
   $('start').onchange = () => {
     const v = $('start').value, name = v.slice(1);
     if (v[0] === 'm') fill(name, mine[name]);
-    if (v[0] === 'v') example(EXAMPLES.find(e => e[0] === name));
+    if (v[0] === 'v') example(examples().find(e => e[0] === name));
+    choices();
     $('start').value = '';
   };
   $('ask').onclick = () => {
     const wish = $('wish').value.trim();
     if (!wish) { toast('Schrijf eerst wat voor app je wilt.'); $('wish').focus(); return; }
-    copy(aiPrompt(wish), 'Gekopieerd! Plak het nu in een AI-chat.');
+    copy(aiPrompt(wish, rules()), 'Gekopieerd! Plak het nu in een AI-chat.');
   };
-  $('fix').onclick = () => copy(aiFix($('code').value, mistake), 'Gekopieerd! Plak het in dezelfde AI-chat.');
+  $('fix').onclick = () => copy(aiFix($('code').value, mistake, rules()), 'Gekopieerd! Plak het in dezelfde AI-chat.');
   $('paste').onclick = async () => {
     let text = '';
     try { text = await navigator.clipboard.readText(); } catch (e) { toast('Klik in het zwarte vak en druk op Ctrl en V.'); $('code').focus(); return; }
     if (!text.trim()) { toast('Er is nog niets gekopieerd.'); return; }
-    if (text.startsWith(AI_RULES.slice(0, 60))) { toast('Dit is de opdracht. Plak die in een AI-chat en kopieer het antwoord.'); return; }
-    if (Object.hasOwn(mine, $('appname').value.trim()) || EXAMPLES.some(e => $('appname').value.startsWith(e[0]))) $('appname').value = free('Mijn app');
-    $('code').value = clean(text);
+    if ([AI_RULES, AI_RULES_C].some(r => text.startsWith(r.slice(0, 60)))) { toast('Dit is de opdracht. Plak die in een AI-chat en kopieer het antwoord.'); return; }
+    if (Object.hasOwn(mine, $('appname').value.trim()) || examples().some(e => $('appname').value.startsWith(e[0]))) $('appname').value = free('Mijn app');
+    $('code').value = was = clean(text);
+    language(LangC.looksLikeC(was) ?? inC);
     begin();
     keep();
     choices();
@@ -208,12 +232,17 @@
     clearTimeout(typing);
     typing = setTimeout(() => {
       if ($('code').value.includes('```')) $('code').value = clean($('code').value);
+      const now = $('code').value;
+      if (Math.abs(now.length - was.length) > 40) language(LangC.looksLikeC(now) ?? inC);       /* pasted, not typed */
+      was = now;
       begin();
       keep();
       choices();
     }, 500);
   };
   $('again').onclick = begin;
+  $('lang-js').onclick = () => pick(false);
+  $('lang-c').onclick = () => pick(true);
   for (const id of ['appname', 'appcolour', 'appicon', 'appgame']) $(id).onchange = () => { keep(); choices(); update(); };
 
   /* ---- to the board ---- */
@@ -238,7 +267,7 @@
     $('appbar').hidden = false;
     try {
       await Page.home();          /* a game that moves makes the board miss pieces */
-      const answer = await fetch('speler.elf');
+      const answer = await fetch('speler.elf?v=bff1b4a9');
       if (!answer.ok) throw new Error('no player');
       const parts = [['app.elf', new Uint8Array(await answer.arrayBuffer())], ['app.bob', file], ['manifest.json', text.encode(JSON.stringify(manifest))]];
       const all = parts.reduce((n, p) => n + p[1].length, 0);

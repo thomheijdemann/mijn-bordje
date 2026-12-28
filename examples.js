@@ -220,6 +220,6 @@ REKENEN EN DE REST
 
 Antwoord met alleen de code, in een blok. Teksten op het scherm zijn in het Nederlands. Maak het mooi en leuk: goede kleuren, grote knoppen (minstens 60 hoog), en bij een spel punten, een einde en opnieuw beginnen.`;
 
-const aiPrompt = wish => `${AI_RULES}\n\nDIT IS DE APP DIE IK WIL:\n${wish}`;
-const aiFix = (code, mistake) => `${AI_RULES}\n\nDEZE CODE GEEFT EEN FOUT:\n${mistake}\n\nMaak hem goed. Dit is de code:\n${code}`;
+const aiPrompt = (wish, rules = AI_RULES) => `${rules}\n\nDIT IS DE APP DIE IK WIL:\n${wish}`;
+const aiFix = (code, mistake, rules = AI_RULES) => `${rules}\n\nDEZE CODE GEEFT EEN FOUT:\n${mistake}\n\nMaak hem goed. Dit is de code:\n${code}`;
 if (typeof module !== 'undefined') module.exports = { EXAMPLES, AI_RULES };

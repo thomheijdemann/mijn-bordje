@@ -17,7 +17,7 @@ const Page = {};
   ];
   const SAMPLE = [['Berichten', '#30b85c'], ['Klok', '#ff9500'], ['Weer', '#0a84ff'], ['Games', '#8e5cf0'], ['Tekenen', '#ff375f'], ['Store', '#0a84ff'], ['Achtergrond', '#5e5ce6'], ['Instellingen', '#6e6e73']];
   let board = null, old = false, picture = null, zoom = 1, x = 0, y = 0, sending = false, toastTimer;
-  let tab = 'board', real = false, looking = false, lookTimer;
+  let tab = 'board', mini = false, placing = false, real = false, looking = false, lookTimer;
   const view = $('photo').getContext('2d', { willReadFrequently: true });
 
   function toast(text) {
@@ -62,6 +62,7 @@ const Page = {};
     x = (SIZE - picture.width * s) / 2;
     y = (SIZE - picture.height * s) / 2;
     $('screen').classList.add('can-move');
+    placing = true;
     show('board', false);
     update();
     draw();
@@ -116,11 +117,14 @@ const Page = {};
     $('zoom').disabled = $('dark').disabled = !picture || sending;
     $('help').hidden = !!board;
     $('update').disabled = !board || sending;
-    $('looks').hidden = !on || tab !== 'board';
+    $('looks').hidden = !choice();
     for (const id of ['name', 'savename', 'snap']) $(id).disabled = !on || sending;
-    for (const b of document.querySelectorAll('.walls button, .apps button')) b.disabled = !on || sending;
+    for (const b of document.querySelectorAll('.apps button')) b.disabled = !on || sending;
+    for (const b of document.querySelectorAll('.walls button')) b.disabled = sending || (!on && (!mini || !!board));
     if (Page.update) Page.update(on, sending);
   }
+
+  const choice = () => tab === 'board' && ((board && !old) || (mini && picture));
 
   function gone() {
     board = null;
@@ -177,12 +181,19 @@ const Page = {};
   function show(to, live) {
     tab = to;
     real = live && !!board && !old;
+    const small = tab === 'board' && !real && mini && !(picture && placing);
     $('live').hidden = tab !== 'board' || !real;
+    $('mini').hidden = $('keys').hidden = !small;
+    for (const id of ['photo', 'time', 'icons']) $(id).hidden = small;
+    document.querySelector('.dock').hidden = small;
+    if (mini) Bordje.show(small);
+    $('reallook').textContent = board ? 'Echt beeld' : 'Probeer het bordje';
     $('play').hidden = tab !== 'make';
-    $('reallook').setAttribute('aria-pressed', real);
-    $('photolook').setAttribute('aria-pressed', !real);
-    $('looks').hidden = !board || old || tab !== 'board';
+    $('reallook').setAttribute('aria-pressed', real || small);
+    $('photolook').setAttribute('aria-pressed', !real && !small);
+    $('looks').hidden = !choice();
     $('hint').textContent = tab === 'make' ? 'Dit is je app. Probeer hem maar!' : real ? 'Dit is je echte scherm. Klik en veeg erop met de muis.'
+      : small ? 'Dit is een bordje om te proberen. Klik en veeg erop!'
       : picture ? 'Sleep de foto om hem goed te leggen.' : 'Sleep een foto hierheen, of kies er een.';
     look(0);
   }
@@ -308,17 +319,29 @@ const Page = {};
 
   /* ---- buttons ---- */
 
+  function tryWall(i, name) {
+    Bordje.wall(i);
+    mark(i);
+    placing = false;
+    show('board', false);
+    toast(name + ' staat op het bordje op je scherm.');
+  }
+
   $('walls').replaceChildren(...WALLS.map(([name, look], i) => {
     const button = document.createElement('button'), i_ = document.createElement('i');
     i_.style.background = look;
     button.append(i_, name);
-    button.onclick = () => board.run('wall ' + i).then(() => { mark(i); toast(name + ' staat op je bordje.'); show('board', true); }, oops);
+    button.onclick = () => (!board ? tryWall(i, name) : board.run('wall ' + i).then(() => { mark(i); toast(name + ' staat op je bordje.'); show('board', true); }, oops));
     return button;
   }));
   $('connect').onclick = connect;
   $('update').onclick = bring;
-  $('reallook').onclick = () => show('board', true);
-  $('photolook').onclick = () => show('board', false);
+  $('reallook').onclick = () => {
+    placing = false;
+    if (!board && picture) Bordje.photo(pixels());
+    show('board', true);
+  };
+  $('photolook').onclick = () => { placing = true; show('board', false); };
   for (const t of ['board', 'make']) $('tab-' + t).onclick = () => {
     for (const o of ['board', 'make']) {
       $('tab-' + o).setAttribute('aria-selected', o === t);
@@ -384,6 +407,35 @@ const Page = {};
   const clock = () => { $('time').textContent = new Date().toLocaleTimeString('nl', { hour: '2-digit', minute: '2-digit' }); };
   clock();
   setInterval(clock, 5000);
+  /* ---- the mini board, as long as no real one is connected ---- */
+
+  Bordje.start($('mini'), e => { console.warn(e); mini = false; show(tab, real); update(); }).then(() => {
+    mini = true;
+    show(tab, real);
+    update();
+  }, e => console.warn(e));             /* then the picture with the letters stays */
+  const press = (bit, down) => {
+    if ($('mini').hidden) return;
+    Bordje.key(bit, down);
+    document.querySelector(`[data-key="${bit}"]`).classList.toggle('down', down);
+  };
+  for (const b of document.querySelectorAll('.keys button')) {
+    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); press(+b.dataset.key, true); };
+    b.onpointerup = b.onpointercancel = () => press(+b.dataset.key, false);
+    b.onclick = e => { if (!e.detail) { press(+b.dataset.key, true); setTimeout(() => press(+b.dataset.key, false), 150); } };    /* with the keyboard */
+  }
+  const ARROWS = { ArrowLeft: 1, ArrowDown: 2, ArrowRight: 4 };
+  for (const kind of ['keydown', 'keyup']) addEventListener(kind, e => {
+    if (!ARROWS[e.key] || e.repeat && kind === 'keydown' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || $('mini').hidden) {
+      if (ARROWS[e.key] && e.target === $('mini')) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    press(ARROWS[e.key], kind === 'keydown');
+  });
+  setInterval(() => { if (tab === 'board' && mini) $('tilt').hidden = $('mini').hidden || !Bordje.tilts(); }, 400);
+  for (const id of ['tiltx', 'tilty']) $(id).addEventListener('input', () => Bordje.tilt(+$('tiltx').value, +$('tilty').value));
+
   $('nochrome').hidden = Board.supported();
   icons(SAMPLE);
   draw();
