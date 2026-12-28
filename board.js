@@ -145,19 +145,30 @@ class Board {
     return canvas;
   }
 
-  /* Runs: a count of 16 bits, then one pixel: RGB565 (the screen) or B, G, R, A (what lies on top of it). */
+  /* A count of 16 bits, then one pixel; or 0x8000 + a count, then that many pixels. A pixel is RGB565 (the screen) or
+   * B, G, R, A (what lies on top of it). */
   paint(canvas, { name, w, h, bpp }, rle) {
     const image = new ImageData(w, h);
     const px = image.data;
-    for (let i = 0, o = 0; i + 1 < rle.length && o < px.length; i += 2 + bpp) {
-      let c;
+    const one = (i, o) => {
       if (bpp === 2) {
-        const v = rle[i + 2] | rle[i + 3] << 8;
-        c = [(v >> 11) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31, 255];
+        const v = rle[i] | rle[i + 1] << 8;
+        px[o] = (v >> 11) * 255 / 31;
+        px[o + 1] = (v >> 5 & 63) * 255 / 63;
+        px[o + 2] = (v & 31) * 255 / 31;
+        px[o + 3] = 255;
       } else {
-        c = [rle[i + 4], rle[i + 3], rle[i + 2], rle[i + 5]];
+        px[o] = rle[i + 2];
+        px[o + 1] = rle[i + 1];
+        px[o + 2] = rle[i];
+        px[o + 3] = rle[i + 3];
       }
-      for (let n = rle[i] | rle[i + 1] << 8; n > 0 && o < px.length; n--, o += 4) px.set(c, o);
+    };
+    for (let i = 0, o = 0; i + 1 < rle.length && o < px.length;) {
+      const head = rle[i] | rle[i + 1] << 8, n = head & 0x7fff, different = head & 0x8000;
+      i += 2;
+      for (let k = 0; k < n; k++, o += 4) one(different ? i + k * bpp : i, o);
+      i += (different ? n : 1) * bpp;
     }
     if (name === 'screen') {
       canvas.width = w;

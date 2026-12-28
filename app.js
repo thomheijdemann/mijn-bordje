@@ -1,4 +1,6 @@
 'use strict';
+/* What maker.js needs of this page. */
+const Page = {};
 {
   const $ = id => document.getElementById(id);
   const PHOTO = '/data/wall.565';
@@ -14,7 +16,8 @@
     ['Regenboog', 'linear-gradient(135deg, #7a1f2b, #8a4a16, #7a6a14, #1e6b3a, #15608a, #3b2f8a, #6e2478)'],
   ];
   const SAMPLE = [['Berichten', '#30b85c'], ['Klok', '#ff9500'], ['Weer', '#0a84ff'], ['Games', '#8e5cf0'], ['Tekenen', '#ff375f'], ['Store', '#0a84ff'], ['Achtergrond', '#5e5ce6'], ['Instellingen', '#6e6e73']];
-  let board = null, picture = null, zoom = 1, x = 0, y = 0, sending = false, toastTimer;
+  let board = null, old = false, picture = null, zoom = 1, x = 0, y = 0, sending = false, toastTimer;
+  let tab = 'board', real = false, looking = false, lookTimer;
   const view = $('photo').getContext('2d', { willReadFrequently: true });
 
   function toast(text) {
@@ -59,7 +62,7 @@
     x = (SIZE - picture.width * s) / 2;
     y = (SIZE - picture.height * s) / 2;
     $('screen').classList.add('can-move');
-    $('hint').textContent = 'Sleep de foto om hem goed te leggen.';
+    show('board', false);
     update();
     draw();
   }
@@ -83,6 +86,7 @@
     update();
     $('bar').hidden = false;
     try {
+      await home();
       await board.put(PHOTO, pixels(), part => {
         const p = Math.round(part * 100);
         $('bar').firstElementChild.style.width = p + '%';
@@ -91,6 +95,7 @@
       await board.run('wall photo');
       mark(-1);
       toast('Gelukt! Je foto staat op je bordje.');
+      show('board', true);
     } catch (e) {
       oops(e);
     }
@@ -102,20 +107,24 @@
   /* ---- the board ---- */
 
   function update() {
-    const on = !!board;
-    $('state').textContent = on ? 'Verbonden' : 'Niet verbonden';
-    $('state').className = on ? 'on' : '';
-    $('connect').textContent = on ? 'Stop' : 'Verbind';
+    const on = !!board && !old;
+    $('state').textContent = board ? 'Verbonden' : 'Niet verbonden';
+    $('state').className = board ? 'on' : '';
+    $('connect').textContent = board ? 'Stop' : 'Verbind';
     $('connect').disabled = sending || !Board.supported();
     $('send').disabled = !on || !picture || sending;
     $('zoom').disabled = $('dark').disabled = !picture || sending;
-    $('help').hidden = on;
+    $('help').hidden = !!board;
+    $('update').disabled = !board || sending;
+    $('looks').hidden = !on || tab !== 'board';
     for (const id of ['name', 'savename', 'snap']) $(id).disabled = !on || sending;
     for (const b of document.querySelectorAll('.walls button, .apps button')) b.disabled = !on || sending;
+    if (Page.update) Page.update(on, sending);
   }
 
   function gone() {
     board = null;
+    show(tab, false);
     update();
     toast('De kabel is los.');
   }
@@ -134,10 +143,131 @@
     }));
   }
 
+  function version(v) {
+    $('version').textContent = `Op je bordje staat launcher ${v}. Je bordje haalt zelf de nieuwste launcher en apps uit de Store. Daarvoor moet het op wifi zitten.`;
+  }
+
+  /* The board opens an app only when no other one is open. */
+  async function home() {
+    await board.run('btn');
+    await new Promise(done => setTimeout(done, 700));
+  }
+
+  async function apps() {
+    const list = (await board.run('apps')).filter(l => l.startsWith('APP ')).map(l => {
+      const [, id, kind, colour, , ...name] = l.split(' ');
+      return { id, heavy: kind === 'heavy', colour: '#' + colour, name: name.join(' ') };
+    });
+    if (list.length) icons(list.map(a => [a.name, a.colour]));
+    $('apps').replaceChildren(...list.map(a => {
+      const button = document.createElement('button'), dot = document.createElement('i');
+      dot.style.background = a.colour;
+      button.append(dot, a.name);
+      button.onclick = () => home().then(() => board.run('open ' + a.id)).then(() => {
+        toast(a.name + (a.heavy ? ' start. Dit is een grote app: de verbinding stopt zolang hij open is.' : ' staat open op je bordje.'));
+        look(900);
+      }, oops);
+      return button;
+    }));
+    if (Page.listed) Page.listed(list);
+  }
+
+  /* ---- the real picture of the board; a click is a finger ---- */
+
+  function show(to, live) {
+    tab = to;
+    real = live && !!board && !old;
+    $('live').hidden = tab !== 'board' || !real;
+    $('play').hidden = tab !== 'make';
+    $('reallook').setAttribute('aria-pressed', real);
+    $('photolook').setAttribute('aria-pressed', !real);
+    $('looks').hidden = !board || old || tab !== 'board';
+    $('hint').textContent = tab === 'make' ? 'Dit is je app. Probeer hem maar!' : real ? 'Dit is je echte scherm. Klik en veeg erop met de muis.'
+      : picture ? 'Sleep de foto om hem goed te leggen.' : 'Sleep een foto hierheen, of kies er een.';
+    look(0);
+  }
+
+  function look(ms) {
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(async () => {
+      if (!real || tab !== 'board' || !board || looking) return;
+      if (sending || document.hidden) { look(1500); return; }
+      looking = true;
+      let next = 4000;
+      try {
+        const now = await board.snap();
+        if (real) $('live').getContext('2d').drawImage(now, 0, 0);
+      } catch (e) {
+        console.warn(e);        /* the next one is better */
+      }
+      looking = false;
+      if (again) { again = false; next = 100; }
+      look(next);
+    }, ms);
+  }
+  let again = false, down = null;
+  $('live').onpointerdown = e => {
+    $('live').setPointerCapture(e.pointerId);
+    down = [e.offsetX, e.offsetY, Date.now()];
+  };
+  $('live').onpointerup = async e => {
+    if (!down || !board) return;
+    const k = 480 / $('live').clientWidth, at = v => Math.min(479, Math.max(0, Math.round(v * k)));
+    const [x1, y1, t] = down, far = Math.hypot(e.offsetX - x1, e.offsetY - y1) * k > 20;
+    down = null;
+    $('live').classList.add('busy');
+    try {
+      await board.run(far ? `swipe ${at(x1)} ${at(y1)} ${at(e.offsetX)} ${at(e.offsetY)} ${Math.min(1000, Math.max(120, Date.now() - t))}` : `tap ${at(x1)} ${at(y1)}`, 12000);
+    } catch (err) {
+      if (err.message !== 'busy') oops(err);
+    }
+    $('live').classList.remove('busy');
+    if (looking) again = true; else look(400);
+  };
+  $('live').onpointercancel = () => { down = null; };
+
+  /* ---- updates: the board gets them itself from the Store ---- */
+
+  const ask = line => board.run(line).then(() => '', e => { if (!e.message.startsWith('autoupdate')) throw e; return e.message; });
+
+  async function bring() {
+    const b = board, last = t => (/last '(.*)'/.exec(t) || [])[1];
+    sending = true;
+    update();
+    try {
+      const before = last(await ask('autoupdate'));
+      const said = await ask('autoupdate now');
+      if (/not started/.test(said)) {
+        toast('Je bordje heeft geen wifi. Zet eerst wifi aan bij Instellingen.');
+      } else {
+        toast('Je bordje zoekt nu naar updates. Laat de kabel erin.');
+        let now = said;
+        for (let i = 0; i < 200 && board === b && (i === 0 || /busy/.test(now)); i++) {
+          await new Promise(done => setTimeout(done, 3000));
+          if (board !== b) break;
+          $('version').textContent = 'Je bordje is bezig met updates. Laat de kabel erin.';
+          now = await ask('autoupdate').catch(e => { if (e.message === 'timeout') return ', busy'; throw e; });
+        }
+        if (board === b) {
+          const what = last(now), n = +(/, (\d+) app/.exec(what) || [])[1];
+          toast(what === before ? 'Geen updates gevonden. Of je bordje kon de Store niet bereiken.' : n ? `Klaar! ${n} ${n === 1 ? 'app is' : 'apps zijn'} bijgewerkt.` : 'Alles is al helemaal nieuw!');
+          if (!old) { version((await b.run('hello')).find(l => l.startsWith('HELLO ')).split(' ')[2]); await apps(); }
+        }
+      }
+    } catch (e) {
+      if (e.message !== 'gone') oops(e);
+    }
+    if (board !== b) toast('Je bordje start opnieuw op. Klik over een minuut weer op Verbind.');
+    sending = false;
+    update();
+  }
+
   async function connect() {
     if (board) {
       const b = board;
       board = null;
+      old = false;
+      show(tab, false);
       update();
       await b.close();
       return;
@@ -156,24 +286,22 @@
       await b.run('time ' + Math.floor(Date.now() / 1000));
       const wall = (await b.run('wall')).find(l => l.startsWith('WALL '));
       if (wall) mark(+wall.split(' ')[1]);
-      const apps = (await b.run('apps')).filter(l => l.startsWith('APP ')).map(l => {
-        const [, id, kind, colour, , ...name] = l.split(' ');
-        return { id, heavy: kind === 'heavy', colour: '#' + colour, name: name.join(' ') };
-      });
+      version(hello.split(' ')[2]);
       board = b;
-      if (apps.length) icons(apps.map(a => [a.name, a.colour]));
-      $('apps').replaceChildren(...apps.map(a => {
-        const button = document.createElement('button'), dot = document.createElement('i');
-        dot.style.background = a.colour;
-        button.append(dot, a.name);
-        button.onclick = () => board.run('open ' + a.id).then(() => toast(a.name + (a.heavy ? ' start. Dit is een grote app: de verbinding stopt zolang hij open is.' : ' staat open op je bordje.')), oops);
-        return button;
-      }));
+      old = false;
+      await apps();
+      show(tab, true);
       toast('Hoi! Je bordje is verbonden.');
     } catch (e) {
-      await b.close();
-      toast(/unknown command/.test(e.message) ? 'Je bordje heeft eerst een update nodig. Kijk op je bordje bij Instellingen.'
-        : 'Je bordje zegt niets terug. Ga op je bordje naar het hoofdscherm en probeer het nog een keer.');
+      if (/unknown command/.test(e.message)) {
+        board = b;
+        old = true;
+        toast('Je bordje heeft eerst een update nodig. Klik op Werk mijn bordje bij.');
+      } else {
+        board = null;
+        await b.close();
+        toast('Je bordje zegt niets terug. Ga op je bordje naar het hoofdscherm en probeer het nog een keer.');
+      }
     }
     update();
   }
@@ -184,10 +312,21 @@
     const button = document.createElement('button'), i_ = document.createElement('i');
     i_.style.background = look;
     button.append(i_, name);
-    button.onclick = () => board.run('wall ' + i).then(() => { mark(i); toast(name + ' staat op je bordje.'); }, oops);
+    button.onclick = () => board.run('wall ' + i).then(() => { mark(i); toast(name + ' staat op je bordje.'); show('board', true); }, oops);
     return button;
   }));
   $('connect').onclick = connect;
+  $('update').onclick = bring;
+  $('reallook').onclick = () => show('board', true);
+  $('photolook').onclick = () => show('board', false);
+  for (const t of ['board', 'make']) $('tab-' + t).onclick = () => {
+    for (const o of ['board', 'make']) {
+      $('tab-' + o).setAttribute('aria-selected', o === t);
+      $('panel-' + o).hidden = o !== t;
+    }
+    show(t, true);
+    if (Page.shown) Page.shown(t === 'make');
+  };
   $('send').onclick = send;
   $('file').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
   $('dark').oninput = draw;
@@ -239,7 +378,7 @@
   addEventListener('drop', e => {
     e.preventDefault();
     $('screen').classList.remove('over');
-    if (!sending) load(e.dataTransfer.files[0]);
+    if (!sending && tab === 'board') load(e.dataTransfer.files[0]);
   });
 
   const clock = () => { $('time').textContent = new Date().toLocaleTimeString('nl', { hour: '2-digit', minute: '2-digit' }); };
@@ -249,4 +388,5 @@
   icons(SAMPLE);
   draw();
   update();
+  Object.assign(Page, { $, toast, oops, apps, home, board: () => (old ? null : board), busy: on => { sending = on; update(); } });
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mijn bordje</title>
-<meta name="description" content="Zet je eigen foto op je bordje en verander van alles, via de USB-C-kabel.">
+<meta name="description" content="Maak je eigen apps, zet je foto op je bordje en verander van alles, via de USB-C-kabel.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='4' width='28' height='25' rx='10' fill='%2334c471'/><circle cx='11' cy='15' r='3'/><circle cx='21' cy='15' r='3'/></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -24,12 +24,26 @@
         <div class="time" id="time">12:00</div>
         <div class="icons" id="icons"></div>
         <div class="dock"><span></span><span></span><span></span></div>
+        <canvas id="live" width="480" height="480" aria-label="Het echte beeld van je bordje. Klik erop om te tikken." hidden></canvas>
+        <canvas id="play" width="480" height="480" aria-label="Zo ziet je app eruit. Klik erop om hem te proberen." hidden></canvas>
       </div>
     </div>
     <p id="hint">Sleep een foto hierheen, of kies er een.</p>
+    <div class="row middle" id="looks" hidden>
+      <button id="reallook" aria-pressed="false">Echt beeld</button>
+      <button id="photolook" aria-pressed="true">Foto goed leggen</button>
+    </div>
+    <div class="tilt" id="tilt" hidden>
+      <label class="slide" for="tiltx">Links, rechts <input id="tiltx" type="range" min="-1" max="1" step="0.02" value="0"></label>
+      <label class="slide" for="tilty">Voor, achter <input id="tilty" type="range" min="-1" max="1" step="0.02" value="0"></label>
+    </div>
   </section>
 
   <section class="tools">
+    <nav class="tabs" role="tablist" aria-label="Wat wil je doen?">
+      <button role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">Mijn bordje</button>
+      <button role="tab" id="tab-make" aria-controls="panel-make" aria-selected="false">Maak een app</button>
+    </nav>
     <div id="help" class="note">
       <h2>Zo begin je</h2>
       <ol>
@@ -40,6 +54,7 @@
       <p id="nochrome" hidden><b>Deze browser kan niet met je bordje praten.</b> Open deze website in Chrome of Edge op een computer. Op een telefoon of iPad werkt het niet.</p>
     </div>
 
+    <div id="panel-board" role="tabpanel" aria-labelledby="tab-board">
     <h2>Je eigen foto</h2>
     <div class="row">
       <label class="button" for="file">Kies een foto</label>
@@ -49,7 +64,7 @@
     <label class="slide" for="dark">Donkerder <input id="dark" type="range" min="0" max="0.8" step="0.01" value="0.35" disabled></label>
     <p class="small">Iets donkerder is beter: dan kun je de namen van de apps goed lezen. Je foto gaat alleen naar je bordje, niet naar het internet.</p>
     <button id="send" class="main" disabled>Zet op mijn bordje</button>
-    <div id="bar" role="progressbar" aria-label="Foto naar je bordje sturen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+    <div id="bar" class="bar" role="progressbar" aria-label="Foto naar je bordje sturen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
 
     <h2>Of een kant-en-klare achtergrond</h2>
     <div class="walls" id="walls"></div>
@@ -60,15 +75,58 @@
       <button id="savename" disabled>Bewaar</button>
     </form>
 
+    <h2>Update</h2>
+    <p class="small" id="version">Je bordje haalt zelf de nieuwste launcher en apps uit de Store. Daarvoor moet het op wifi zitten.</p>
+    <button id="update" disabled>Werk mijn bordje bij</button>
+
     <h2>Foto van het scherm</h2>
     <button id="snap" disabled>Maak een schermfoto</button>
 
     <h2>Open een app op je bordje</h2>
     <div class="apps" id="apps"><p class="small">Verbind eerst je bordje. Dan zie je hier al je apps.</p></div>
+    </div>
+
+    <div id="panel-make" role="tabpanel" aria-labelledby="tab-make" hidden>
+    <h2>1. Bedenk je app</h2>
+    <label for="wish" class="small">Schrijf wat voor app je wilt. Hoe meer je vertelt, hoe beter hij wordt.</label>
+    <textarea id="wish" rows="4" maxlength="3000" placeholder="Een spel waarin een kikker over auto's springt. Je krijgt punten en hij wordt steeds sneller."></textarea>
+    <button id="ask" class="main">Kopieer de opdracht voor AI</button>
+    <p class="small">Plak de opdracht in een AI-chat, zoals Claude of ChatGPT. Mag je die nog niet zelf gebruiken? Doe het dan samen met je ouders. Kopieer daarna de code die je terugkrijgt.</p>
+
+    <h2>2. Zet de code hier</h2>
+    <div class="row">
+      <button id="paste">Plak de code</button>
+      <label for="start" class="hide">Begin met een voorbeeld</label>
+      <select id="start"></select>
+    </div>
+    <textarea id="code" class="code" rows="16" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="De code van je app"></textarea>
+    <div id="mistake" class="note bad" role="status" hidden>
+      <p id="mistaketext"></p>
+      <button id="fix">Kopieer de fout voor AI</button>
+    </div>
+    <p class="small" id="fine">Je app draait op het bordje hiernaast. Klik erop om hem te proberen.</p>
+    <button id="again">Begin opnieuw</button>
+
+    <h2>3. Zet hem op je bordje</h2>
+    <div class="grid">
+      <label for="appname">Naam</label><input id="appname" type="text" maxlength="20" autocomplete="off">
+      <label for="appcolour">Kleur</label><input id="appcolour" type="color">
+      <label for="appicon">Plaatje</label><select id="appicon"></select>
+      <label for="appgame">Het is een spel</label><input id="appgame" type="checkbox">
+    </div>
+    <button id="install" class="main" disabled>Zet op mijn bordje</button>
+    <div id="appbar" class="bar" role="progressbar" aria-label="App naar je bordje sturen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+
+    <h2>Jouw apps op je bordje</h2>
+    <div class="own" id="own"><p class="small">Verbind je bordje om ze te zien.</p></div>
+    </div>
   </section>
 </main>
 <p id="toast" role="alert"></p>
 <script src="board.js"></script>
+<script src="lang.js"></script>
+<script src="examples.js"></script>
 <script src="app.js"></script>
+<script src="maker.js"></script>
 </body>
 </html>
